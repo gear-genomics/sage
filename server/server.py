@@ -23,7 +23,14 @@ TRIM_MIN = 0
 TRIM_MAX = 1000
 
 def valid_trim(value):
-    return value.isdigit() and TRIM_MIN <= int(value) <= TRIM_MAX
+    return re.fullmatch(r'[0-9]{1,4}', value) is not None and TRIM_MIN <= int(value) <= TRIM_MAX
+
+def known_genome(genome):
+    # Only the genomes offered in the genome index are valid references
+    if GENOME_VALUE_RE.fullmatch(genome) is None:
+        return False
+    with open(os.path.join(app.config['SAGE'], "fm", "genomeindexindex.json"), "r") as idx:
+        return genome in [entry.get("file") for entry in json.load(idx)]
 
 def allowed_file(filename):
     return '.' in filename and filename.rsplit('.', 1)[1].lower() in set(['scf','abi','ab1','ab!','ab', 'json', 'fasta', 'fas', 'fa'])
@@ -46,6 +53,8 @@ def upload_file():
     rTrim = request.form['rightTrim']
     if not valid_trim(lTrim) or not valid_trim(rTrim):
         return jsonify(errors=[{"title": "Trim sizes must be integers between " + str(TRIM_MIN) + " and " + str(TRIM_MAX) + "!"}]), 400
+    lTrim = str(int(lTrim))
+    rTrim = str(int(rTrim))
 
     if 'showExample' in request.form.keys():
         fexpname = os.path.join(SAGEWS, "sample.abi")
@@ -58,7 +67,7 @@ def upload_file():
             return jsonify(errors = [{"title": "Chromatogram file name is missing!"}]), 400
         if not allowed_file(fexp.filename):
             return jsonify(errors = [{"title": "Chromatogram file has incorrect file type!"}]), 400
-        fexpname = os.path.join(sf, "sage_" + uuidstr + "_" + secure_filename(fexp.filename))
+        fexpname = os.path.join(sf, "sage_" + uuidstr + "_query_" + secure_filename(fexp.filename))
         fexp.save(fexpname)
 
         # Genome
@@ -66,18 +75,18 @@ def upload_file():
             genome = request.form['genome']
             if genome == '':
                 return jsonify(errors = [{"title": "Genome index is missing!"}]), 400
-            if not GENOME_VALUE_RE.match(genome):
-                return jsonify(errors = [{"title": "Invalid genome index!"}]), 400
+            if not known_genome(genome):
+                return jsonify(errors = [{"title": "Unknown genome index!"}]), 400
             genome = os.path.join(app.config['SAGE'], "fm", genome)
             if not os.path.isfile(genome):
-                return jsonify(errors = [{"title": "Unknown genome index!"}]), 400
+                return jsonify(errors = [{"title": "Genome index file is missing!"}]), 400
         elif 'fastaFile' in request.files.keys():
             fafile = request.files['fastaFile']
             if fafile.filename == '':
                 return jsonify(errors = [{"title": "Fasta file is missing!"}]), 400
             if not allowed_file(fafile.filename):
                 return jsonify(errors = [{"title": "Fasta file has incorrect file type!"}]), 400
-            genome = os.path.join(sf, "sage_" + uuidstr + "_" + secure_filename(fafile.filename))
+            genome = os.path.join(sf, "sage_" + uuidstr + "_ref_" + secure_filename(fafile.filename))
             fafile.save(genome)
         elif 'chromatogramFile' in request.files.keys():
             wtabfile = request.files['chromatogramFile']
@@ -85,7 +94,7 @@ def upload_file():
                 return jsonify(errors = [{"title": "Wildtype Chromatogram file is missing!"}]), 400
             if not allowed_file(wtabfile.filename):
                 return jsonify(errors = [{"title": "Wildtype Chromatogram file has incorrect file type!"}]), 400
-            genome = os.path.join(sf, "sage_" + uuidstr + "_" + secure_filename(wtabfile.filename))
+            genome = os.path.join(sf, "sage_" + uuidstr + "_ref_" + secure_filename(wtabfile.filename))
             wtabfile.save(genome)
         else:
             return jsonify(errors = [{"title": "No input reference file provided!"}]), 400
